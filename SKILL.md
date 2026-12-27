@@ -1,6 +1,6 @@
 ---
 name: word-doc-pipeline
-description: 将中文技术文档 / 课程设计 / 学位论文从 Markdown 转换为符合排版规范的 Word（.docx），并提供写作约束检查、成品格式校验与批量构建：A4 页面、页眉页码、装订线与镜像边距、章前分节、宋体/Times New Roman、固定 22 磅或倍数行距、首行缩进、三级/四级标题、三线表与全线表、公文 22 行 × 28 字文档网格、奇偶页外侧页码、图注表注按章编号；单位提供 .docx 模板时用模板接管（{{占位符}} 替换 + 正文注入 {{正文}} 锚点，版式完全沿用模板）。排版参数由 profiles/*.toml 定义（默认 ug-thesis-bit，可切换 tech-doc、thesis-bit、cn-gov 等文档类型），同一份 profile 同时驱动转换与校验，并把生成参数写进 docx 以便校验器区分「要求缺失」与「显式关闭」。当用户要编写、转换、检查或批量生成中文 Word 文档（课程设计说明书、可行性分析报告、需求/设计/测试文档、规范文档、技术文档、学位论文、公文/通知/请示），想按某类文档的排版规范出稿，需要把 Markdown→Word 文档管线迁移到新项目，或排查 docx 的页面、字体、行距、表格、图表注、页码、装订线问题时使用。
+description: 将中文技术文档 / 课程设计 / 学位论文从 Markdown 转换为符合排版规范的 Word（.docx），并提供写作约束检查、成品格式校验与批量构建：A4 页面、页眉页码、装订线与镜像边距、章前分节、宋体/Times New Roman、固定 22 磅或倍数行距、首行缩进、三级/四级标题、三线表与全线表、公文 22 行 × 28 字文档网格、奇偶页外侧页码、图注表注按章编号；带 UTF-8 BOM 的 Markdown 必须以 utf-8-sig 读取，封面/目录与正文用两节实现（封面目录节不设页眉页脚、正文节 w:pgNumType 从 1 编号），交付前用 python-docx 与 zipfile 做 sections、页码起始值、页眉页脚、TOC 域与 updateFields 的结构化验收；单位提供 .docx 模板时用模板接管（{{占位符}} 替换 + 正文注入 {{正文}} 锚点，版式完全沿用模板）。排版参数由 profiles/*.toml 定义（默认 ug-thesis-bit，可切换 tech-doc、thesis-bit、cn-gov 等文档类型），同一份 profile 同时驱动转换与校验，并把生成参数写进 docx 以便校验器区分「要求缺失」与「显式关闭」。当用户要编写、转换、检查或批量生成中文 Word 文档（课程设计说明书、可行性分析报告、需求/设计/测试文档、规范文档、技术文档、学位论文、公文/通知/请示），想按某类文档的排版规范出稿，需要把 Markdown→Word 文档管线迁移到新项目，或排查 docx 的页面、字体、行距、表格、图表注、页码、装订线问题时使用。
 ---
 
 # 中文文档 Markdown → Word 流水线
@@ -29,7 +29,7 @@ description: 将中文技术文档 / 课程设计 / 学位论文从 Markdown 转
 ## 快速接入新项目
 
 1. 在项目根创建 `docs/`，按文档类型分子目录（如 `docs/需求文档/`、`docs/设计文档/`）；每份文档一个 `.md` 源文件，图片放同目录 `images/`。
-2. 把本 Skill 的 `scripts/` 与 `profiles/` 复制到项目（或保留 Skill 目录、用绝对路径调用）；项目有自己的版式时，从 `profiles/ug-thesis-bit.toml` 复制一份改名再改数值。不想复制也可以 `python -m pip install word-doc-pipeline`，之后用 `wdp-*` 命令（如 `wdp-md2docx`），profile 随包装在 `<Python>/share/word-doc-pipeline/profiles`，自定义目录用 `WORD_DOC_PROFILES` 指定。
+2. 把本 Skill 的 `scripts/` 与 `profiles/` 复制到项目（或保留 Skill 目录、用绝对路径调用）；项目有自己的版式时，从 `profiles/ug-thesis-bit.toml` 复制一份改名再改数值。若项目已有 `scripts/finalize_docx.py` 这类封面/目录后处理脚本，也一并保留并在标准流程第 6 步调用。不想复制也可以 `python -m pip install word-doc-pipeline`，之后用 `wdp-*` 命令（如 `wdp-md2docx`），profile 随包装在 `<Python>/share/word-doc-pipeline/profiles`，自定义目录用 `WORD_DOC_PROFILES` 指定。
 3. 设置项目名（页眉与校验共用，可省略则无页眉）：
    - Windows PowerShell：`$env:DOC_PROJECT_NAME="项目名"`
    - bash：`export DOC_PROJECT_NAME="项目名"`
@@ -37,17 +37,27 @@ description: 将中文技术文档 / 课程设计 / 学位论文从 Markdown 转
 5. 复制 `assets/templates/文档骨架.md` 起稿；需要画图时复制 `图表绘制说明模板.md` 到文档目录维护图清单。
 6. 把 `assets/templates/gitignore.append` 内容追加到项目 `.gitignore`。
 
-## 标准流程
+## Steps（标准流程）
 
 1. **选 profile**：默认 `ug-thesis-bit`（中文技术/课程设计基线）；技术文档类用 `tech-doc`，学位论文类用 `thesis-bit`（装订线 + 镜像边距 + 章前分节 + 四级标题）；公文用 `cn-gov`；都不合适就从现有 profile 复制一份改。`python scripts/profile.py --list` 看可用项。
    **例外**：单位给了 .docx 模板、版式说不清也改不动时，第 4 步改用 `fill_template.py`（见 `references/07-模板接管.md`）。
 2. **写 Markdown**：严格使用 `references/03-Markdown写作约束.md` 允许的语法子集。
 3. **检查源文件**：`python scripts/check_md.py docs --profile tech-doc`（不加 `--profile` 用默认；目录扫描默认跳过 `*绘制说明.md`、`*核查报告.md` 工作笔记）。
-4. **转换单篇**：`python scripts/md2docx.py docs/<类型>/<文档>.md docs/<类型>/<文档>.docx --profile tech-doc`；需要脚本生成目录域时加 `--toc`。
-5. **校验成品**：`python scripts/check_docx.py docs/<类型>/<文档>.docx --profile tech-doc --project "项目名"`（profile 必须与转换时一致，否则报的差异是假的）。
-6. **批量转换**：`python scripts/build_docs.py docs --project "项目名" --profile tech-doc`，转换后自动逐篇校验。
-7. **Word 手工步骤**（脚本不做）：补封面、更新目录域（F9）、检查分页与图表位置、另存 PDF。
-8. **交付前验收**：按 `references/06-验收检查清单.md` 逐项勾选。
+4. **转换单篇**：`python scripts/md2docx.py docs/<类型>/<文档>.md docs/<类型>/<文档>.docx --profile tech-doc`；需要脚本生成目录域时加 `--toc`（若第 6 步用项目内 `finalize_docx.py` 补目录，这里不要加，否则重复目录域）。
+5. **检查 BOM 与首个标题**：先看 md 文件头三个字节，再用 `utf-8-sig` 读首行：
+   ```bash
+   python -c "p=r'docs/<类型>/<文档>.md'; print(open(p,'rb').read(3)); print(open(p,encoding='utf-8-sig').readline().rstrip())"
+   ```
+   若输出以 `b'\xef\xbb\xbf'` 开头，确认 `md2docx.py`（以及任何读 md 的后处理脚本）用 `encoding='utf-8-sig'` 读取，而不是 `encoding='utf-8'`。重转后用段落样式抽查：首个一级标题必须是 `Heading 1`，不是 `Normal`，文本也不得以不可见 BOM 开头。
+6. **补封面/目录（可选，两节）**：二选一，不要同时开 `--toc`。① 让 `md2docx.py --toc` 生成目录前置节，封面仍在 Word 手工补；② 项目内有 `scripts/finalize_docx.py` 时，用它在正文前一次补封面与目录域：
+   ```bash
+   python scripts/finalize_docx.py "docs/<类型>/<文档>.docx" --cover --toc --title "文档标题" --subtitle "分册名"
+   ```
+   该脚本必须在正文首个标题前插入分节符，使封面/目录与正文分属两节：第 1 节页眉页脚为空，第 2 节设置页眉页脚并在其 `w:sectPr` 写 `w:pgNumType w:start="1"`，同时在 `word/settings.xml` 写 `w:updateFields`（`w:val="true"`）。第 2 节设页眉前先 `header.is_linked_to_previous = False`，否则会改到第 1 节。封面信息表（课程、班级、学号、姓名、日期）放在封面节，不要写进 Markdown 正文；脚本模板缺这些字段时先补模板/脚本再生成。先用 `tmp/test_*.md` 小样验证两节结构，再套正式文档。
+7. **校验成品**：`python scripts/check_docx.py docs/<类型>/<文档>.docx --profile tech-doc --project "项目名"`（profile 必须与转换时一致，否则报的差异是假的）。
+8. **批量转换**：`python scripts/build_docs.py docs --project "项目名" --profile tech-doc`，转换后自动逐篇校验。
+9. **Word 手工步骤**（脚本不做）：补封面（未用后处理脚本时）、更新目录域（F9；已写 `updateFields` 时 Word 打开会提示更新）、检查分页与图表位置、另存 PDF。
+10. **交付前验收**：按 `references/06-验收检查清单.md` 逐项勾选，并执行下方「Verification」的结构化断言；回复中报告 sections 数、正文页码起始值、TOC 域是否存在三项。
 
 ## 命令速查
 
@@ -63,6 +73,8 @@ description: 将中文技术文档 / 课程设计 / 学位论文从 Markdown 转
 | `python scripts/fill_template.py <模板.docx> [<正文.md> <输出.docx>] [--profile 名] [--vars 变量.toml] [--var 键=值 ...] [--list] [--strict]` | 模板接管：替换 `{{占位符}}` 并把正文注入 `{{正文}}` 锚点（版式完全沿用模板）；只填变量时可省略正文与输出 |
 | `python scripts/selftest.py` | 管线自检：用示例文档与反例跑完整链路，40 项断言；改过脚本后先跑它 |
 
+项目内若有 `scripts/finalize_docx.py`（本项目的封面/目录后处理脚本），用法为 `python scripts/finalize_docx.py <docx> --cover --toc --title "文档标题" --subtitle "分册名"`；它不属于本 Skill 的 pip 命令，迁移项目时要连同脚本一起复制。
+
 `check_md.py` / `check_docx.py` 存在错误时退出码为 1，可直接用于 CI 或提交前拦截。`check_docx.py` 遇到 profile 中 `verified = false` 的块只给警告，不判失败。
 
 ## 硬性格式（默认 profile：ug-thesis-bit）
@@ -76,7 +88,7 @@ description: 将中文技术文档 / 课程设计 / 学位论文从 Markdown 转
 - 三线表：上下框线 1.5 磅、表头下框线 0.75 磅、无竖线与内横线、表头加粗、跨页重复标题行；表内文字 10pt。
 - 图片：嵌入式、最大宽 14.5cm；图片段落 1.5 倍行距（固定行距会裁切图片），图注行距仍随正文。
 - 页眉可选项目名（宋体小五）；页码位置由 `header_footer.page_number.position` 决定：`footer-center`（页脚居中「- 1 -」）、`header-right`（页眉文字靠左、页码靠右）、`odd-even-outside`（奇偶页外侧，公文用）。
-- 封面不进入 Markdown：封面在 Word 手工排版；目录可用 `--toc` 生成域，或在 Word 中手工插入。
+- 封面不进入 Markdown：封面可由 Word 手工排版，也可用项目内 `scripts/finalize_docx.py --cover --toc` 生成（封面信息表 + 目录域）。用后处理脚本时，封面/目录与正文必须是两个 section：第 1 节不设页眉页脚，第 2 节设页眉页脚并 `w:pgNumType w:start=1` 从 1 编号；`word/settings.xml` 写 `w:updateFields`。
 - 生成标记：`md2docx.py` 把 profile 名、页面尺寸、是否输出页眉/页脚/目录等写进 docx 的 `docProps/custom.xml`（`wdp_*` 属性）。`check_docx.py` 据此区分「profile 要求而没有」与「生成时用 `--no-header/--no-footer/--no-toc` 显式关闭」，并拒绝拿错 profile 校验。
 
 ## 资源导航
@@ -101,13 +113,52 @@ description: 将中文技术文档 / 课程设计 / 学位论文从 Markdown 转
 ## 脚本接口要点
 
 - `md2docx.py` 支持的 Markdown 子集：`#/##/###`（profile 定义了 level 4 时还有 `####`）、管道表格、`-`/`1.` 列表、`**加粗**`、`---`、`![图注](images/figX-Y.png)`、表格上方 `**表 x-x 说明**`。表注与表格之间允许空行；其余不支持语法会告警或退化，不会中断转换。
-- `md2docx.py` 只管正文与（可选）目录前置节；封面永远在 Word 中处理，重新生成 docx 后需重新补封面。
-- 目录：`--toc`（或 profile 的 `structure.toc = true`）生成「目录」前置分节 + TOC 域，正文另起一节并从 `body_start_at` 重新编号，前置节页码按 `front_numbering` 设置。域内容仍需在 Word 中更新；重新生成 docx 会重建空域。
+- `md2docx.py` 只管正文与（可选）目录前置节；封面不在 md 中，未用后处理脚本时需在 Word 手工排版，重新生成 docx 后要重新补封面/目录。项目内 `finalize_docx.py` 可把封面、目录域与正文分节一起补上（见「Steps」第 6 步）。
+- 目录：`--toc`（或 profile 的 `structure.toc = true`）生成「目录」前置分节 + TOC 域，正文另起一节并从 `body_start_at` 重新编号，前置节页码按 `front_numbering` 设置。域内容仍需在 Word 中更新；重新生成 docx 会重建空域。若改用项目内 `finalize_docx.py --toc` 补目录，不要再给 `md2docx.py` 加 `--toc`，避免两个目录域。
 - `check_docx.py` 从同一份 profile 推导期望值：字体、字号、行距、边距、图表规格随 profile 变化；不传 `--project` 时不校验页眉文字，页眉项目名也可由 `DOC_PROJECT_NAME` 提供。
 - `build_docs.py` 递归查找 md，跳过 `资料/`、`附件/`、`.git/`、`node_modules/` 与工作笔记后缀；`--dry-run` 先看清单。
 - `fill_template.py` 用于「版式藏在单位模板里」的文档（实验报告、课程设计、申请书、申请表）：读入既有 .docx，替换 `{{占位符}}`（正文/表格/页眉页脚），把 Markdown 正文渲染进 `{{正文}}` 锚点；页面、页眉页脚、页码、封面、目录全部沿用模板，只有正文段落排版按 `--profile`。产物带 `wdp_mode = template` 标记，`check_docx.py` 据此跳过版式校验。变量文件里的中文键要加引号：`"姓名" = "张三"`。
 - `selftest.py`：30 秒跑完的管线自检（编码、表格、页眉页码、图注位置、目录深度、模板接管、批量构建），改过 `scripts/` 之后先跑它——它失败说明是脚本坏了，不是文档坏了。
-- 编码：三个入口（`md2docx.py`、`check_md.py`、`fill_template.py --vars`）都按字节读入再剥 BOM。带 BOM 的 md 仍能正确转换，但 `check_md.py` 会报错提醒另存为「UTF-8 无 BOM」；非 UTF-8 直接报错退出（`md2docx.py` 退出码 2）。
+- 编码：所有读取 Markdown 的入口（`md2docx.py`、`check_md.py`、`fill_template.py --vars`、项目内后处理/批处理脚本）一律用 `encoding='utf-8-sig'`，不要用 `encoding='utf-8'`；`utf-8-sig` 对无 BOM 文件同样安全。`check_md.py` 对带 BOM 的 md 会报错提醒另存为「UTF-8 无 BOM」；`md2docx.py` 对非 UTF-8 直接报错退出（退出码 2）。写回 md 默认用 `encoding='utf-8'` 去 BOM，除非项目明确要求保留。
+
+## Verification（交付前结构化验收）
+
+`check_docx.py` 验版式，不验封面/目录两节结构与域；交付前另跑以下断言，并把结果写进回复。
+
+验收清单：
+
+1. 首个一级标题是 `Heading 1`，文本不以 U+FEFF 开头；`Heading 1` 数量与 md 中 `#` 标题数一致。
+2. 恰好 2 个 section：第 1 节 hdr/ftr 为空、`pgNumType` 为空；第 2 节 hdr 含文档标题、ftr 含页码文本（如 `- 1 -`）、`pgNumType` 为 `['1']`。
+3. `word/document.xml` 至少有一个 `TOC \o` 域；`word/settings.xml` 含 `updateFields`。
+4. 第 2 节页脚 XML 含 `PAGE` 域（`w:instrText` 或 `w:fldSimple` 的指令为 ` PAGE `）。
+5. `word/media/` 文件数等于 md 中实际图片数（必须排除 `word/media/` 目录项，否则会多 1）。
+6. 分节位置正确：`sectPr` 段落位于目录最后一段与正文首个 H1 之间（`prev` 是目录末段，`next` 是 H1）。
+7. 回复中报告三项结论：sections 数、第 2 节页码起始值、TOC 域是否存在。
+
+对应命令（把路径换成实际文档）：
+
+```bash
+# 1. BOM 与首行
+python -c "p=r'docs/<类型>/<文档>.md'; print(open(p,'rb').read(3)); print(open(p,encoding='utf-8-sig').readline().rstrip())"
+
+# 2. 一级标题样式与数量
+python -c "from docx import Document; d=Document(r'docs/<类型>/<文档>.docx'); hs=[p for p in d.paragraphs if p.style.name=='Heading 1']; print('H1',len(hs)); [print(i,repr(p.text[:60])) for i,p in enumerate(hs[:3])]"
+
+# 3. sections、pgNumType、页眉页脚文本
+python -c "from docx import Document; p=r'docs/<类型>/<文档>.docx'; d=Document(p); print('sections',len(d.sections)); [print(i,'start',s._sectPr.xpath('./w:pgNumType/@w:start'),'hdr',repr(' | '.join(x.text for x in s.header.paragraphs)),'ftr',repr(' | '.join(x.text for x in s.footer.paragraphs))) for i,s in enumerate(d.sections)]"
+
+# 4. TOC 域与 updateFields
+python -c "import zipfile; p=r'docs/<类型>/<文档>.docx'; z=zipfile.ZipFile(p); x=z.read('word/document.xml').decode('utf-8'); print('TOC',x.count('TOC \\o'),'updateFields',z.read('word/settings.xml').decode('utf-8').count('updateFields'))"
+
+# 5. 页脚 PAGE 域
+python -c "import zipfile; p=r'docs/<类型>/<文档>.docx'; z=zipfile.ZipFile(p); [print(n, z.read(n).decode('utf-8').count('PAGE')) for n in z.namelist() if n.startswith('word/footer')]"
+
+# 6. 图片计数
+python -c "import zipfile,sys; print(len([n for n in zipfile.ZipFile(sys.argv[1]).namelist() if n.startswith('word/media/') and not n.endswith('/')]))" "docs/<类型>/<文档>.docx"
+
+# 7. 分节符位置
+python -c "from docx import Document; from docx.oxml.ns import qn; d=Document(r'docs/<类型>/<文档>.docx'); ps=d.element.body.findall(qn('w:p')); print('paras',len(ps)); [print('sect at',i,'prev',repr(ps[i-1].text),'next',repr(ps[i+1].text)) for i,p in enumerate(ps) if p.find(qn('w:pPr')) is not None and p.find(qn('w:pPr')).find(qn('w:sectPr')) is not None]"
+```
 
 ## 报错怎么处理
 
@@ -115,7 +166,7 @@ description: 将中文技术文档 / 课程设计 / 学位论文从 Markdown 转
 
 | 报错 | 含义 | 处置 |
 | --- | --- | --- |
-| 「文件带 UTF-8 BOM」 | 记事本/旧编辑器写了 BOM | 另存为「UTF-8 无 BOM」（VS Code 右下角编码选 UTF-8） |
+| 「文件带 UTF-8 BOM」 | 记事本/旧编辑器写了 BOM；转换脚本用 `utf-8` 读取会把 BOM 留在首行，首个 H1 被吞成 Normal | 另存为「UTF-8 无 BOM」，或把读取改为 `encoding='utf-8-sig'` 后重转；用段落样式抽查首标题 |
 | 「该行 N 列，表头 M 列」 | 单元格里写了裸竖线（没转义），或漏写单元格 | 竖线一律写成 `&#124;`（HTML 实体，源文件里就按字面写）；列数确实不同就补齐 |
 | 「缺少分隔行」 | 表头下一行不是由短横与竖线组成的分隔行 | 表头下补一行分隔行：短横之间用竖线与空格隔开，例如三列表就是三个 `---` |
 | 「表格上方缺少表注」 | 表注没写在表格正上方 | 把 `**表 x-x 说明**` 移到表格前一行 |
@@ -125,6 +176,7 @@ description: 将中文技术文档 / 课程设计 / 学位论文从 Markdown 转
 | 「未知字段 … start_at」 | 用了已合并的键 | 起始页码改写 `structure.body_start_at` |
 | 「未实现」 | schema 里有、本版没实现 | 按提示改用已支持的取值 |
 | 「不是合法 TOML」 | 中文键没加引号，或文件不是 UTF-8 | 写 `"姓名" = "张三"`，另存 UTF-8 |
+| `ReplaceFileW EIO (Win32 1175)` | `edit` 工具写盘失败：文件被 Word/同步盘/杀软占用，或路径过长 | 别连着重试；用 Python 以 `utf-8-sig` 读、`replace` 改、`utf-8` 写回（去 BOM），先打印命中计数再重跑转换与验收 |
 
 ## 新增或调整文档类型
 
@@ -145,8 +197,12 @@ description: 将中文技术文档 / 课程设计 / 学位论文从 Markdown 转
 4. `python scripts/profile.py --check <新类型>` 确认字段、枚举值、字体都通过。
 5. 同步 `references/02-Word格式规范.md` 中对该类型的描述，并在 `docs/profile-decisions.md` 记下取值依据。
 
-## 已知坑
+## Pitfalls（已知坑）
 
+- BOM 会把首个标题吞成 Normal 段落：md 以 `b'\xef\xbb\xbf'` 开头时，用 `encoding='utf-8'` 读入会把 U+FEFF 留在首行，`# 标题` 不再匹配 H1，转换后第一段是 `Normal` 且文本带不可见 BOM。所有读取 md 的入口统一 `encoding='utf-8-sig'`；它同样能读无 BOM 文件。改完重转，用 `docx` 段落样式抽查确认首个 H1 是 `Heading 1`。
+- 封面/目录与正文两节：只在第 1 节设页眉页脚、或只加 `w:pgNumType` 而不分节，都会让封面目录带页码或正文不从 1 开始。做法是正文首个标题前插带 `w:sectPr` 的分节段落；第 1 节 header/footer 保持空，第 2 节先 `is_linked_to_previous = False` 再设页眉页脚并写 `w:pgNumType w:start='1'`；`word/settings.xml` 写 `w:updateFields`，Word 打开时才会提示更新 TOC。先用 `tmp/test_*.md` 小样验证 `sections 2`、第 1 节 hdr/ftr 为空、第 2 节 start `['1']`，再套正式文档。
+- 用项目内 `finalize_docx.py --toc` 补目录时，不要再给 `md2docx.py` 加 `--toc`：两处都会生成目录域/前置节，成品会出现两个目录或空页。封面信息表也不要写进 Markdown 正文，否则会跟着正文分页、丢失封面版式。
+- Windows 上 `edit` 工具写盘可能报 `ReplaceFileW EIO (Win32 1175)`（文件被 Word/同步盘/杀软占用或路径过长）。不要连续重试：用 Python 以 `utf-8-sig` 读、`str.replace` 改、以 `utf-8` 写回（去掉 BOM），先打印替换计数确认命中，再重跑转换/验收；若文件必须保留 BOM，最后用 `utf-8-sig` 写。
 - 表注必须独占一行且以 `**表 x-x` 开头；普通加粗段落不会被当作表注。表注一律写在表格**上方**，`numbering.table.caption` 只决定渲染到表格上方还是下方；写在表格下方的会被当成普通加粗段落并告警。
 - 表格单元格内不支持换行与合并单元格；单元格内容里的竖线要写成 `&#124;`，列数与表头不一致时脚本按表头补齐/截断并告警（`check_md.py` 会直接报错），需要复杂表格时拆表或改为列表。
 - 表格必须有 `| --- | --- |` 分隔行，否则不被识别为表格、会按正文输出（`check_md.py` 会告警）。
@@ -159,4 +215,4 @@ description: 将中文技术文档 / 课程设计 / 学位论文从 Markdown 转
 - 公文网格（`body.line_spacing.mode = "grid"`）不能只写 `w:docGrid`：实测 Word 只把它当字符格，行高仍由段落行距决定，只写网格时每页只有 17 行；脚本会同时写固定行距（版心高 ÷ 行数），两者缺一不可。
 - 段前段后必须显式为 0：python-docx 默认模板的 `docDefaults` 带 `w:after="200"`（10 磅），不清掉会把公文行高顶成 39 磅；脚本现在总是写 `w:before="0" w:after="0"`。
 - 设置 `structure.chapter_break` 后每章前有分节符：分节会克隆上一节的 `w:pgNumType`，脚本已清掉以保证页码连续，改脚本时不要丢这段。
-- 校验脚本只能发现结构性错误，封面版式、图表位置、孤行孤页仍需人工目视。
+- `check_docx.py` 与本节结构化断言只能发现版式/结构错误，封面版式、图表位置、孤行孤页仍需人工目视。
